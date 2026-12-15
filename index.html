@@ -434,7 +434,12 @@
       .hero-title em::before { content: ' '; }
       .hero-subtitle { margin: 4px auto; font-size: .93rem; }
     }
-  </style>
+  #seal { width:64px; height:64px; cursor:pointer; touch-action:none; }
+    #seal:active { box-shadow:inset 0 2px 5px #451d25; }
+    #holdHint { margin:12px auto; max-width:28ch; font-size:1.1rem; }
+    #translation { min-height:4.6em; display:grid; place-content:center; margin:8px 0; }
+    #translation:empty::before { content:'✦'; color:#b39665; }
+    </style>
 </head>
 <body>
   <canvas id="scene"></canvas>
@@ -459,12 +464,11 @@
 
   <dialog id="secret" aria-labelledby="secretTitle">
     <div class="stationery">
-      <div class="monogram" aria-hidden="true">I</div>
       <h2 id="secretTitle">Entre nós</h2>
       <div id="pages">
-        <div aria-live="polite" aria-atomic="true">
-          <p class="translation" id="translation"><span></span> <strong></strong></p>
-        </div>
+        <p id="holdHint">Segure o selo para ler a mensagem inteira. Solte para esconder.</p>
+        <button type="button" class="monogram" id="seal" aria-label="Segure o selo para ler" aria-describedby="holdHint">I</button>
+        <p class="translation" id="translation" aria-live="polite"></p>
         <div class="folio">
           <button id="previous" aria-label="Idioma anterior">←</button>
           <span id="language"></span>
@@ -2639,28 +2643,91 @@
     const pages = document.querySelector('#pages');
     const covered = document.querySelector('#covered');
     const translation = document.querySelector('#translation');
-    const languages = [
-      ['ja', 'Japonês', '答えはもう分かってる。付き合っていた頃に言えなくてごめんね。でも、', '愛してる。'],
-      ['ko', 'Coreano', '네 대답은 이미 알아. 우리가 사귀던 때 말하지 못해서 미안해. 그래도…', '사랑해.'],
-      ['el', 'Grego', 'Ξέρω ήδη την απάντηση. Συγγνώμη που δεν σου το είπα όταν ήμασταν μαζί, αλλά…', 'σ’ αγαπώ.'],
-      ['ar', 'Árabe', 'أعرف جوابكِ مسبقًا، وآسف لأنني لم أقل لكِ هذا حين كنا معًا، لكنني…', 'أحبكِ.'],
-      ['ru', 'Russo', 'Я уже знаю ответ. Прости, что не сказал тебе этого, когда мы были вместе, но…', 'я люблю тебя.']
-    ];
+    const letters = [
+  [
+    "ja",
+    "Japonês",
+    "答えはもう分かってる。",
+    "付き合っていた頃に言えなくてごめんね。でも、",
+    "愛してる。"
+  ],
+  [
+    "ko",
+    "Coreano",
+    "네 대답은 이미 알아.",
+    "우리가 사귀던 때 말하지 못해서 미안해. 그래도…",
+    "사랑해."
+  ],
+  [
+    "el",
+    "Grego",
+    "Ξέρω ήδη την απάντηση.",
+    "Συγγνώμη που δεν σου το είπα όταν ήμασταν μαζί, αλλά…",
+    "σ’ αγαπώ."
+  ],
+  [
+    "ar",
+    "Árabe",
+    "أعرف جوابكِ مسبقًا،",
+    "وآسف لأنني لم أقل لكِ هذا حين كنا معًا، لكنني…",
+    "أحبكِ."
+  ],
+  [
+    "ru",
+    "Russo",
+    "Я уже знаю ответ.",
+    "Прости, что не сказал тебе этого, когда мы были вместе, но…",
+    "я люблю тебя."
+  ]
+];
+    const seal = document.querySelector('#seal');
+    const folios = letters.map(([code, language, ...parts], i) => ({
+      code,
+      words: parts.join(code === 'ja' ? '' : ' '),
+      label: language + ' · ' + (i + 1) + ' de ' + letters.length
+    }));
     let page = 0;
+    let heldPointer = null;
+    function conceal() {
+      heldPointer = null;
+      translation.textContent = '';
+    }
     function turnPage(step) {
-      page = (page + step + languages.length) % languages.length;
-      const [code, name, words, ending] = languages[page];
+      conceal();
+      page = (page + step + folios.length) % folios.length;
+      document.querySelector('#language').textContent = folios[page].label;
+    }
+    function reveal() {
+      const {code, words} = folios[page];
       translation.lang = code;
       translation.dir = code === 'ar' ? 'rtl' : 'ltr';
-      translation.querySelector('span').textContent = words;
-      translation.querySelector('strong').textContent = ending;
-      document.querySelector('#language').textContent = name + ' · ' + (page + 1) + ' / ' + languages.length;
+      translation.textContent = words;
     }
+    seal.onpointerdown = e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      seal.setPointerCapture(e.pointerId);
+      heldPointer = e.pointerId;
+      reveal();
+    };
+    for (const type of ['pointerup','pointercancel','lostpointercapture']) {
+      seal.addEventListener(type, e => { if (e.pointerId === heldPointer) conceal(); });
+    }
+    seal.onkeydown = e => {
+      if ([' ', 'Enter'].includes(e.key)) {
+        e.preventDefault();
+        if (!e.repeat) reveal();
+      }
+    };
+    seal.onkeyup = e => { if ([' ', 'Enter'].includes(e.key)) conceal(); };
+    seal.onblur = conceal;
+    window.addEventListener('blur', conceal);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) conceal(); });
+    secret.addEventListener('close', conceal);
     document.querySelector('#openSecret').onclick = () => {
       page = 0;
       turnPage(0);
-      pages.hidden = false;
       covered.hidden = true;
+      pages.hidden = false;
       secret.showModal();
     };
     document.querySelector('#previous').onclick = () => turnPage(-1);
@@ -2669,7 +2736,7 @@
     document.querySelector('#uncover').onclick = () => {
       covered.hidden = true;
       pages.hidden = false;
-      document.querySelector('#next').focus();
+      seal.focus();
     };
     for (const type of ['copy', 'cut', 'contextmenu', 'dragstart']) {
       secret.addEventListener(type, event => event.preventDefault());
@@ -2680,6 +2747,7 @@
       const capture = key === 'printscreen' || (event.metaKey && event.shiftKey &&
         (['3', '4', '5', 's'].includes(key) || ['Digit3', 'Digit4', 'Digit5'].includes(event.code)));
       if (capture) {
+        conceal();
         event.preventDefault();
         pages.hidden = true;
         covered.hidden = false;
